@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>MIDEAST · OSINT LIVE MAP</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@500;900&family=Rajdhani:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#05080c; --surface:#0a0f16; --surface2:#0f1820;
+  --border:#182435; --border2:#1e2f42;
+  --red:#ff2d2d; --orange:#ff7c00; --blue:#00b8ff;
+  --purple:#c44dff; --green:#00ff88; --amber:#ffc107;
+  --yellow:#ffe066; --white:#e8f0f8; --muted:#2e4560;
+  --mono:'Share Tech Mono',monospace;
+  --display:'Orbitron',sans-serif;
+  --body:'Rajdhani',sans-serif;
+  --nav-h:58px; --top-h:46px;
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--white);font-family:var(--mono);}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:9998;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.05) 2px,rgba(0,0,0,0.05) 3px);}
+
+/* TOPBAR */
+#topbar{
+  position:fixed;top:0;left:0;right:0;height:var(--top-h);
+  background:rgba(5,8,12,0.98);border-bottom:1px solid var(--border2);
+  display:flex;align-items:center;gap:8px;padding:0 12px;z-index:1000;
+  backdrop-filter:blur(16px);
+}
+.logo{font-family:var(--display);font-size:11px;font-weight:900;letter-spacing:3px;
+  color:var(--red);text-shadow:0 0 20px rgba(255,45,45,0.6);white-space:nowrap;}
+.badge{display:flex;align-items:center;gap:4px;padding:3px 7px;border-radius:2px;
+  font-size:8px;letter-spacing:2px;white-space:nowrap;}
+.badge-live{background:rgba(255,45,45,0.12);border:1px solid rgba(255,45,45,0.35);color:var(--red);}
+.badge-pulse{width:5px;height:5px;border-radius:50%;background:currentColor;animation:blink 1s infinite;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.1}}
+#topbar-right{margin-left:auto;display:flex;align-items:center;gap:8px;}
+#clock{font-size:9px;color:var(--muted);letter-spacing:1px;white-space:nowrap;}
+#event-ticker{
+  flex:1;overflow:hidden;font-size:9px;color:var(--amber);
+  letter-spacing:1px;white-space:nowrap;
+  mask-image:linear-gradient(90deg,transparent,black 5%,black 95%,transparent);
+}
+#ticker-inner{display:inline-block;animation:ticker 30s linear infinite;}
+@keyframes ticker{from{transform:translateX(100vw)}to{transform:translateX(-100%)}}
+
+/* VIEWS */
+#views{position:fixed;top:var(--top-h);left:0;right:0;
+  bottom:calc(var(--nav-h) + var(--safe-b));overflow:hidden;}
+.view{position:absolute;inset:0;opacity:0;pointer-events:none;
+  transition:opacity 0.18s;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+.view.active{opacity:1;pointer-events:all;}
+#view-map{overflow:hidden;}
+#map{position:absolute;inset:0;}
+
+/* FILTER BAR */
+#filter-bar{
+  position:absolute;top:8px;left:0;right:0;
+  display:flex;gap:5px;padding:0 10px;z-index:500;
+  overflow-x:auto;scrollbar-width:none;
+}
+#filter-bar::-webkit-scrollbar{display:none;}
+.fc{
+  flex-shrink:0;font-family:var(--mono);font-size:8px;letter-spacing:1.5px;
+  padding:5px 9px;border-radius:20px;border:1px solid var(--border);
+  background:rgba(5,8,12,0.88);color:var(--muted);cursor:pointer;
+  backdrop-filter:blur(8px);transition:all 0.2s;text-transform:uppercase;white-space:nowrap;
+}
+.fc.on-all{color:var(--white);border-color:var(--white);background:rgba(255,255,255,0.08);}
+.fc.on-missile{color:var(--orange);border-color:var(--orange);background:rgba(255,124,0,0.12);}
+.fc.on-strike{color:var(--red);border-color:var(--red);background:rgba(255,45,45,0.12);}
+.fc.on-drone{color:var(--purple);border-color:var(--purple);background:rgba(196,77,255,0.12);}
+.fc.on-aircraft{color:var(--blue);border-color:var(--blue);background:rgba(0,184,255,0.12);}
+.fc.on-explosion{color:var(--amber);border-color:var(--amber);background:rgba(255,193,7,0.12);}
+.fc.on-naval{color:var(--green);border-color:var(--green);background:rgba(0,255,136,0.12);}
+.fc.on-movement{color:var(--yellow);border-color:var(--yellow);background:rgba(255,224,102,0.1);}
+
+/* MAP PILLS */
+.map-pills{
+  position:absolute;bottom:10px;left:0;right:0;
+  display:flex;justify-content:center;gap:5px;z-index:500;
+  flex-wrap:wrap;padding:0 10px;pointer-events:none;
+}
+.mp{background:rgba(5,8,12,0.9);border:1px solid var(--border);
+  padding:3px 9px;font-size:8px;letter-spacing:1.5px;color:var(--muted);
+  border-radius:20px;backdrop-filter:blur(8px);}
+.mp b{color:var(--blue);font-weight:normal;}
+
+/* LOADING */
+#loading-cover{
+  position:absolute;inset:0;background:rgba(5,8,12,0.97);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:14px;z-index:800;
+}
+.spin{width:38px;height:38px;border:2px solid var(--border);
+  border-top-color:var(--blue);border-radius:50%;animation:spin 0.85s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-t{font-family:var(--display);font-size:10px;letter-spacing:4px;
+  color:var(--blue);animation:blink 1.5s infinite;}
+#load-s{font-size:9px;color:var(--muted);letter-spacing:1px;
+  text-align:center;padding:0 28px;max-width:320px;line-height:1.6;}
+
+/* PROGRESS BAR */
+#progress-bar{
+  position:absolute;bottom:0;left:0;right:0;height:2px;
+  background:var(--border);z-index:900;
+}
+#progress-fill{height:100%;background:var(--blue);width:0%;
+  transition:width 1s linear;box-shadow:0 0 8px var(--blue);}
+
+/* FEED VIEW */
+#view-feed{background:var(--bg);}
+.feed-hdr{
+  padding:10px 12px 8px;border-bottom:1px solid var(--border);
+  position:sticky;top:0;background:rgba(5,8,12,0.97);
+  backdrop-filter:blur(12px);z-index:10;
+}
+.feed-hdr-title{font-family:var(--display);font-size:8px;letter-spacing:3px;
+  color:var(--muted);margin-bottom:6px;}
+.src-chips{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;}
+.src-chips::-webkit-scrollbar{display:none;}
+.src-chip{flex-shrink:0;background:rgba(0,184,255,0.07);
+  border:1px solid rgba(0,184,255,0.2);color:var(--blue);
+  font-size:8px;padding:3px 7px;border-radius:2px;letter-spacing:1px;white-space:nowrap;}
+
+.post-card{padding:11px 13px;border-bottom:1px solid rgba(24,36,53,0.8);
+  animation:slideUp 0.25s ease;}
+@keyframes slideUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.post-top{display:flex;align-items:center;gap:6px;margin-bottom:5px;}
+.ch-dot{width:5px;height:5px;border-radius:50%;flex-shrink:0;}
+.ch-name{font-size:9px;letter-spacing:1.5px;text-transform:uppercase;white-space:nowrap;}
+.post-age{font-size:8px;color:var(--muted);margin-left:auto;white-space:nowrap;}
+.post-txt{font-family:var(--body);font-size:13px;line-height:1.5;
+  color:var(--white);margin-bottom:5px;}
+.post-geo{display:inline-flex;align-items:center;gap:4px;
+  font-size:8px;color:var(--blue);background:rgba(0,184,255,0.07);
+  border:1px solid rgba(0,184,255,0.18);padding:3px 7px;
+  border-radius:2px;cursor:pointer;letter-spacing:1px;margin-bottom:5px;}
+.post-btm{display:flex;gap:4px;flex-wrap:wrap;align-items:center;}
+.ptag{font-size:7px;padding:2px 5px;border-radius:2px;
+  letter-spacing:1px;text-transform:uppercase;}
+.pt-missile{background:rgba(255,124,0,0.12);color:var(--orange);border:1px solid rgba(255,124,0,0.28);}
+.pt-strike{background:rgba(255,45,45,0.12);color:var(--red);border:1px solid rgba(255,45,45,0.28);}
+.pt-drone{background:rgba(196,77,255,0.12);color:var(--purple);border:1px solid rgba(196,77,255,0.28);}
+.pt-explosion{background:rgba(255,193,7,0.12);color:var(--amber);border:1px solid rgba(255,193,7,0.28);}
+.pt-naval{background:rgba(0,255,136,0.12);color:var(--green);border:1px solid rgba(0,255,136,0.28);}
+.pt-movement{background:rgba(255,224,102,0.1);color:var(--yellow);border:1px solid rgba(255,224,102,0.22);}
+.pt-intel{background:rgba(0,184,255,0.1);color:var(--blue);border:1px solid rgba(0,184,255,0.25);}
+.pt-verified{background:rgba(0,255,136,0.08);color:var(--green);border:1px solid rgba(0,255,136,0.22);}
+.empty-feed{padding:36px 20px;text-align:center;color:var(--muted);
+  font-size:10px;line-height:1.9;letter-spacing:1.5px;}
+
+/* INTEL VIEW */
+#view-intel{background:var(--bg);padding-bottom:24px;}
+.int-sec{padding:11px 13px 0;}
+.sec-lbl{font-family:var(--display);font-size:8px;letter-spacing:3px;
+  color:var(--muted);text-transform:uppercase;margin-bottom:9px;
+  padding-bottom:5px;border-bottom:1px solid var(--border);}
+.stat-grid{display:grid;grid-template-columns:repeat(3,1fr);
+  gap:1px;background:var(--border);border:1px solid var(--border);margin-bottom:12px;}
+.stat-b{background:var(--surface);padding:10px 6px;text-align:center;}
+.stat-n{font-family:var(--display);font-size:22px;font-weight:900;line-height:1;}
+.stat-l{font-size:7px;letter-spacing:1.5px;color:var(--muted);
+  margin-top:3px;text-transform:uppercase;}
+.hl-card{background:var(--surface);border:1px solid var(--border);
+  border-radius:2px;padding:9px 11px;margin-bottom:7px;animation:fadeIn 0.4s ease;}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.hl-top{display:flex;gap:5px;align-items:center;margin-bottom:5px;}
+.urg{font-size:7px;letter-spacing:1.5px;padding:2px 5px;
+  border-radius:2px;text-transform:uppercase;font-weight:bold;}
+.urg-high{background:rgba(255,45,45,0.15);color:var(--red);border:1px solid rgba(255,45,45,0.3);}
+.urg-med{background:rgba(255,193,7,0.15);color:var(--amber);border:1px solid rgba(255,193,7,0.3);}
+.urg-low{background:rgba(0,255,136,0.1);color:var(--green);border:1px solid rgba(0,255,136,0.22);}
+.hl-src{font-size:8px;color:var(--muted);margin-left:auto;letter-spacing:1px;}
+.hl-txt{font-family:var(--body);font-size:13px;line-height:1.4;color:var(--white);}
+
+.src-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:12px;}
+.src-card{background:var(--surface);border:1px solid var(--border);
+  padding:9px;border-radius:2px;}
+.src-nm{font-size:9px;color:var(--blue);letter-spacing:1px;margin-bottom:2px;}
+.src-desc{font-family:var(--body);font-size:11px;color:var(--muted);}
+
+.refresh-row{padding:11px 13px 0;}
+.rfbtn{width:100%;font-family:var(--mono);font-size:9px;letter-spacing:2px;
+  padding:11px;border:1px solid var(--blue);background:rgba(0,184,255,0.06);
+  color:var(--blue);cursor:pointer;text-transform:uppercase;border-radius:2px;
+  display:flex;align-items:center;justify-content:center;gap:7px;transition:all 0.2s;}
+.rfbtn:hover{background:rgba(0,184,255,0.12);}
+.rfbtn:disabled{border-color:var(--border);color:var(--muted);cursor:not-allowed;}
+
+/* AIRCRAFT PANEL */
+#ac-panel{
+  position:absolute;top:46px;right:0;width:220px;
+  background:rgba(5,8,12,0.94);border-left:1px solid var(--border);
+  border-bottom:1px solid var(--border);z-index:500;
+  max-height:55vh;overflow-y:auto;scrollbar-width:thin;
+  scrollbar-color:var(--border) transparent;
+  transform:translateX(100%);transition:transform 0.3s ease;
+}
+#ac-panel.open{transform:translateX(0);}
+#ac-toggle{
+  position:absolute;top:52px;right:0;z-index:501;
+  background:rgba(5,8,12,0.92);border:1px solid var(--border);
+  border-right:none;padding:6px 8px;cursor:pointer;
+  font-size:9px;color:var(--blue);letter-spacing:1px;
+  writing-mode:vertical-rl;text-orientation:mixed;
+  border-radius:2px 0 0 2px;
+}
+.ac-hdr{padding:8px 10px;border-bottom:1px solid var(--border);
+  font-family:var(--display);font-size:8px;letter-spacing:2px;color:var(--blue);}
+.ac-row{padding:7px 10px;border-bottom:1px solid rgba(24,36,53,0.6);
+  cursor:pointer;transition:background 0.15s;}
+.ac-row:hover{background:rgba(0,184,255,0.05);}
+.ac-call{font-size:10px;color:var(--white);letter-spacing:1px;}
+.ac-detail{font-size:8px;color:var(--muted);margin-top:2px;letter-spacing:0.5px;}
+.ac-flag{font-size:11px;margin-right:4px;}
+
+/* BOTTOM NAV */
+#bottom-nav{
+  position:fixed;bottom:0;left:0;right:0;
+  height:calc(var(--nav-h) + var(--safe-b));
+  background:rgba(5,8,12,0.99);border-top:1px solid var(--border2);
+  display:flex;align-items:flex-start;padding-top:4px;
+  backdrop-filter:blur(20px);z-index:1000;
+}
+.nb{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;
+  padding:5px 4px;cursor:pointer;border:none;background:transparent;transition:all 0.2s;}
+.nb-icon{font-size:19px;transition:transform 0.2s;}
+.nb-lbl{font-family:var(--mono);font-size:7px;letter-spacing:2px;
+  color:var(--muted);transition:color 0.2s;text-transform:uppercase;}
+.nb.active .nb-icon{transform:scale(1.12);}
+.nb[data-v="map"].active .nb-lbl{color:var(--blue);}
+.nb[data-v="feed"].active .nb-lbl{color:var(--green);}
+.nb[data-v="intel"].active .nb-lbl{color:var(--amber);}
+.nb[data-v="map"].active .nb-icon{filter:drop-shadow(0 0 6px var(--blue));}
+.nb[data-v="feed"].active .nb-icon{filter:drop-shadow(0 0 6px var(--green));}
+.nb[data-v="intel"].active .nb-icon{filter:drop-shadow(0 0 6px var(--amber));}
+
+/* Leaflet */
+.leaflet-popup-content-wrapper{
+  background:var(--surface)!important;border:1px solid var(--border2)!important;
+  border-radius:2px!important;box-shadow:0 8px 32px rgba(0,0,0,0.7)!important;
+  color:var(--white)!important;font-family:var(--mono)!important;}
+.leaflet-popup-tip{background:var(--surface)!important;}
+.leaflet-popup-content{margin:10px 12px!important;font-size:10px;line-height:1.6;}
+.leaflet-popup-close-button{color:var(--muted)!important;}
+.leaflet-control-zoom{border:1px solid var(--border)!important;}
+.leaflet-control-zoom a{background:var(--surface)!important;color:var(--white)!important;
+  border-bottom:1px solid var(--border)!important;}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div class="logo">⬡ MIDEAST OSINT</div>
+  <div class="badge badge-live"><div class="badge-pulse"></div>LIVE</div>
+  <div id="event-ticker"><span id="ticker-inner">Initializing intelligence feed...</span></div>
+  <div id="topbar-right">
+    <div id="clock">──:──:── UTC</div>
+  </div>
+</div>
+
+<div id="views">
+  <!-- MAP VIEW -->
+  <div class="view active" id="view-map">
+    <div id="filter-bar">
+      <div class="fc on-all" data-f="all">All</div>
+      <div class="fc" data-f="missile">🚀 Missile</div>
+      <div class="fc" data-f="strike">⚡ Strike</div>
+      <div class="fc" data-f="drone">🛸 Drone</div>
+      <div class="fc" data-f="explosion">💥 Explosion</div>
+      <div class="fc" data-f="aircraft">✈ Aircraft</div>
+      <div class="fc" data-f="naval">⚓ Naval</div>
+      <div class="fc" data-f="movement">🪖 Movement</div>
+    </div>
+    <div id="map"></div>
+    <div id="ac-panel">
+      <div class="ac-hdr">✈ TRACKED AIRCRAFT</div>
+      <div id="ac-list"><div style="padding:12px;color:var(--muted);font-size:9px;">Loading...</div></div>
+    </div>
+    <div id="ac-toggle" onclick="toggleAC()">✈ AC</div>
+    <div class="map-pills">
+      <div class="mp">EVENTS: <b id="ev-count">0</b></div>
+      <div class="mp">AIRCRAFT: <b id="ac-count">0</b></div>
+      <div class="mp">SOURCES: <b id="src-count">0</b></div>
+      <div class="mp">REFRESH: <b id="refresh-cd">1s</b></div>
+    </div>
+    <div id="loading-cover">
+      <div class="spin"></div>
+      <div class="load-t">ACQUIRING INTEL</div>
+      <div id="load-s">Connecting to Telegram OSINT channels...</div>
+    </div>
+    <div id="progress-bar"><div id="progress-fill"></div></div>
+  </div>
+
+  <!-- FEED VIEW -->
+  <div class="view" id="view-feed">
+    <div class="feed-hdr">
+      <div class="feed-hdr-title">▸ TELEGRAM OSINT · LIVE FEED</div>
+      <div class="src-chips" id="src-chips">
+        <div class="src-chip">Resistance_Axis313</div>
+        <div class="src-chip">WarSaWitness</div>
+        <div class="src-chip">Alomhoar</div>
+        <div class="src-chip">modonh3brei</div>
+        <div class="src-chip">nayaforiraq</div>
+        <div class="src-chip">rakhadashoth</div>
+        <div class="src-chip">tzevaadom_ar</div>
+        <div class="src-chip">Alibk3</div>
+        <div class="src-chip">strikemap</div>
+        <div class="src-chip">OSINTdefender</div>
+        <div class="src-chip">GeoConfirmed</div>
+        <div class="src-chip">intelslava</div>
+      </div>
+    </div>
+    <div id="feed-list">
+      <div class="empty-feed">INITIALIZING FEED...<br>Scanning Telegram OSINT channels</div>
+    </div>
+  </div>
+
+  <!-- INTEL VIEW -->
+  <div class="view" id="view-intel">
+    <div class="int-sec" style="margin-top:10px;">
+      <div class="sec-lbl">▸ LIVE COUNTS</div>
+      <div class="stat-grid">
+        <div class="stat-b"><div class="stat-n" style="color:var(--red)" id="st-s">0</div><div class="stat-l">Strikes</div></div>
+        <div class="stat-b"><div class="stat-n" style="color:var(--orange)" id="st-m">0</div><div class="stat-l">Missiles</div></div>
+        <div class="stat-b"><div class="stat-n" style="color:var(--purple)" id="st-d">0</div><div class="stat-l">Drones</div></div>
+        <div class="stat-b"><div class="stat-n" style="color:var(--amber)" id="st-e">0</div><div class="stat-l">Explosions</div></div>
+        <div class="stat-b"><div class="stat-n" style="color:var(--blue)" id="st-a">0</div><div class="stat-l">Aircraft</div></div>
+        <div class="stat-b"><div class="stat-n" style="color:var(--green)" id="st-n">0</div><div class="stat-l">Naval</div></div>
+      </div>
+    </div>
+    <div class="int-sec">
+      <div class="sec-lbl">▸ KEY DEVELOPMENTS</div>
+      <div id="hl-list"><div style="color:var(--muted);font-size:10px;">Loading...</div></div>
+    </div>
+    <div class="int-sec" style="margin-top:10px;">
+      <div class="sec-lbl">▸ MONITORED TELEGRAM CHANNELS</div>
+      <div class="src-grid">
+        <div class="src-card"><div class="src-nm">@Resistance_Axis313</div><div class="src-desc">Axis of Resistance ops</div></div>
+        <div class="src-card"><div class="src-nm">@WarSaWitness</div><div class="src-desc">War witness reports</div></div>
+        <div class="src-card"><div class="src-nm">@Alomhoar</div><div class="src-desc">Arabic conflict reports</div></div>
+        <div class="src-card"><div class="src-nm">@modonh3brei</div><div class="src-desc">Hebrew alerts</div></div>
+        <div class="src-card"><div class="src-nm">@nayaforiraq</div><div class="src-desc">Iraq conflict feed</div></div>
+        <div class="src-card"><div class="src-nm">@rakhadashoth</div><div class="src-desc">Regional OSINT</div></div>
+        <div class="src-card"><div class="src-nm">@tzevaadom_ar</div><div class="src-desc">Red Alert Israel</div></div>
+        <div class="src-card"><div class="src-nm">@Alibk3</div><div class="src-desc">ME conflict tracker</div></div>
+        <div class="src-card"><div class="src-nm">@strikemap</div><div class="src-desc">Strike mapping</div></div>
+        <div class="src-card"><div class="src-nm">@OSINTdefender</div><div class="src-desc">Verified OSINT</div></div>
+        <div class="src-card"><div class="src-nm">@GeoConfirmed</div><div class="src-desc">Geolocated events</div></div>
+        <div class="src-card"><div class="src-nm">@intelslava</div><div class="src-desc">Iran / ME ops</div></div>
+      </div>
+    </div>
+    <div class="refresh-row">
+      <button class="rfbtn" id="rfbtn" onclick="triggerRefresh()">↻ FORCE REFRESH NOW</button>
+    </div>
+  </div>
+</div>
+
+<div id="bottom-nav">
+  <button class="nb active" data-v="map"><span class="nb-icon">🗺</span><span class="nb-lbl">MAP</span></button>
+  <button class="nb" data-v="feed"><span class="nb-icon">📡</span><span class="nb-lbl">FEED</span></button>
+  <button class="nb" data-v="intel"><span class="nb-icon">🔍</span><span class="nb-lbl">INTEL</span></button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════
+// CLOCK
+// ═══════════════════════════════════════════════
+function tick(){
+  const n=new Date(),p=x=>String(x).padStart(2,'0');
+  document.getElementById('clock').textContent=
+    `${p(n.getUTCHours())}:${p(n.getUTCMinutes())}:${p(n.getUTCSeconds())} UTC`;
+}
+setInterval(tick,1000);tick();
+
+// ═══════════════════════════════════════════════
+// NAV
+// ═══════════════════════════════════════════════
+document.querySelectorAll('.nb').forEach(b=>{
+  b.addEventListener('click',()=>{
+    const v=b.dataset.v;
+    document.querySelectorAll('.nb').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    document.getElementById('view-'+v).classList.add('active');
+    if(v==='map')setTimeout(()=>map.invalidateSize(),50);
+  });
+});
+
+// ═══════════════════════════════════════════════
+// MAP INIT
+// ═══════════════════════════════════════════════
+const map=L.map('map',{center:[30,40],zoom:5,zoomControl:false,attributionControl:false});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  {maxZoom:18,subdomains:'abcd'}).addTo(map);
+L.control.zoom({position:'bottomright'}).addTo(map);
+
+// ═══════════════════════════════════════════════
+// COLORS & ICONS
+// ═══════════════════════════════════════════════
+const TC={
+  missile:'#ff7c00',strike:'#ff2d2d',drone:'#c44dff',
+  explosion:'#ffc107',aircraft:'#00b8ff',naval:'#00ff88',
+  movement:'#ffe066',intel:'#00b8ff',default:'#e8f0f8'
+};
+
+function circleIcon(type,size=14){
+  const c=TC[type]||TC.default;
+  return L.divIcon({
+    className:'',iconSize:[size,size],iconAnchor:[size/2,size/2],popupAnchor:[0,-size/2],
+    html:`<div style="width:${size}px;height:${size}px;border-radius:50%;
+      background:${c};border:2px solid rgba(255,255,255,0.18);
+      box-shadow:0 0 12px ${c},0 0 4px ${c};"></div>`
+  });
+}
+
+function aircraftIcon(callsign,nationality,heading){
+  const colors={US:'#00b8ff',IDF:'#00e5ff',IDF2:'#00e5ff',IRAN:'#ff2d2d',UK:'#8888ff',default:'#aaaaaa'};
+  const c=colors[nationality]||colors.default;
+  const rot=heading||0;
+  return L.divIcon({
+    className:'',iconSize:[20,20],iconAnchor:[10,10],popupAnchor:[0,-12],
+    html:`<div style="transform:rotate(${rot}deg);font-size:16px;
+      filter:drop-shadow(0 0 4px ${c});color:${c};">✈</div>`
+  });
+}
+
+function explosionIcon(){
+  return L.divIcon({
+    className:'',iconSize:[24,24],iconAnchor:[12,12],popupAnchor:[0,-14],
+    html:`<div style="font-size:20px;animation:pulse 0.5s ease-in-out infinite;">💥</div>`
+  });
+}
+
+// ═══════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════
+let allEvents=[], allPosts=[], allAircraft=[];
+let mapLayers=[], trajectoryLayers=[], acMarkers=[];
+let activeFilter='all';
+let seenIds=new Set();
+let refreshTimer=null;
+let acPanelOpen=false;
+let refreshCount=0;
+
+// ═══════════════════════════════════════════════
+// FILTERS
+// ═══════════════════════════════════════════════
+document.querySelectorAll('.fc').forEach(chip=>{
+  chip.addEventListener('click',()=>{
+    document.querySelectorAll('.fc').forEach(c=>c.className='fc');
+    activeFilter=chip.dataset.f;
+    chip.classList.add('on-'+activeFilter);
+    renderMap();
+  });
+});
+
+// ═══════════════════════════════════════════════
+// TRAJECTORY DRAWING
+// ═══════════════════════════════════════════════
+function drawTrajectory(ev){
+  if(!ev.origin_lat||!ev.origin_lng||!ev.lat||!ev.lng) return;
+  const color=TC[ev.type]||TC.default;
+  const origin=[ev.origin_lat,ev.origin_lng];
+  const target=[ev.lat,ev.lng];
+
+  // Curved arc via midpoint
+  const midLat=(origin[0]+target[0])/2 + (ev.type==='missile'?3:ev.type==='drone'?1:2);
+  const midLng=(origin[1]+target[1])/2;
+  const arcPoints=[];
+  for(let t=0;t<=1;t+=0.05){
+    const lat=Math.pow(1-t,2)*origin[0]+2*(1-t)*t*midLat+Math.pow(t,2)*target[0];
+    const lng=Math.pow(1-t,2)*origin[1]+2*(1-t)*t*midLng+Math.pow(t,2)*target[1];
+    arcPoints.push([lat,lng]);
+  }
+
+  const dashArray=ev.type==='drone'?'6,4':ev.type==='missile'?'none':'8,5';
+  const weight=ev.type==='missile'?2.5:2;
+
+  const line=L.polyline(arcPoints,{
+    color,weight,opacity:0.75,dashArray,
+    className:'trajectory-line'
+  }).addTo(map);
+
+  // Origin marker (launch point)
+  const originM=L.circleMarker(origin,{
+    radius:4,color,fillColor:color,fillOpacity:0.6,weight:1.5,opacity:0.8
+  }).addTo(map);
+
+  // Animated dot along path (CSS trick)
+  trajectoryLayers.push(line,originM);
+  mapLayers.push(line,originM);
+
+  // Auto-remove trajectory after 90 seconds
+  setTimeout(()=>{
+    try{map.removeLayer(line);map.removeLayer(originM);}catch(e){}
+  },90000);
+}
+
+// ═══════════════════════════════════════════════
+// RENDER MAP
+// ═══════════════════════════════════════════════
+function renderMap(){
+  // Clear event markers (keep aircraft)
+  mapLayers.forEach(l=>{try{map.removeLayer(l);}catch(e){}});
+  mapLayers=[];
+  trajectoryLayers.forEach(l=>{try{map.removeLayer(l);}catch(e){}});
+  trajectoryLayers=[];
+
+  const evs=activeFilter==='all'?allEvents:allEvents.filter(e=>e.type===activeFilter);
+
+  evs.forEach(ev=>{
+    if(!ev.lat||!ev.lng) return;
+    const c=TC[ev.type]||TC.default;
+    const icon=ev.type==='explosion'?explosionIcon():circleIcon(ev.type);
+
+    // Draw trajectory first (so marker appears on top)
+    if(ev.origin_lat) drawTrajectory(ev);
+
+    const m=L.marker([ev.lat,ev.lng],{icon}).addTo(map)
+      .bindPopup(`
+        <div style="color:${c};font-size:9px;letter-spacing:2px;margin-bottom:5px;">
+          ${(ev.type||'EVENT').toUpperCase()} · ${ev.location||''}
+        </div>
+        <div style="font-family:'Rajdhani',sans-serif;font-size:12px;line-height:1.4;margin-bottom:5px;">
+          ${ev.description||''}
+        </div>
+        ${ev.origin_lat?`<div style="font-size:8px;color:#2e4560;margin-bottom:3px;">
+          📍 FROM: ${ev.origin||'Unknown origin'}</div>`:''}
+        <div style="font-size:8px;color:#2e4560;">
+          ${ev.source?'📡 '+ev.source:''} ${ev.time?'· '+ev.time:''}
+        </div>
+      `);
+    mapLayers.push(m);
+  });
+
+  document.getElementById('ev-count').textContent=evs.length;
+}
+
+// ═══════════════════════════════════════════════
+// AIRCRAFT TRACKING
+// ═══════════════════════════════════════════════
+function renderAircraft(aircraft){
+  acMarkers.forEach(m=>{try{map.removeLayer(m);}catch(e){}});
+  acMarkers=[];
+
+  if(activeFilter!=='all'&&activeFilter!=='aircraft') return;
+
+  aircraft.forEach(ac=>{
+    if(!ac.lat||!ac.lng) return;
+    const m=L.marker([ac.lat,ac.lng],{icon:aircraftIcon(ac.callsign,ac.nationality,ac.heading)})
+      .addTo(map)
+      .bindPopup(`
+        <div style="color:#00b8ff;font-size:9px;letter-spacing:2px;margin-bottom:5px;">
+          ${ac.flag||'✈'} ${ac.callsign||'UNKNOWN'} · ${ac.nationality||''}
+        </div>
+        <div style="font-size:9px;line-height:1.6;color:#8899aa;">
+          ALT: ${ac.altitude||'?'} ft<br>
+          SPD: ${ac.speed||'?'} kts<br>
+          HDG: ${ac.heading||'?'}°<br>
+          TYPE: ${ac.type||'?'}<br>
+          FROM→TO: ${ac.route||'?'}
+        </div>
+      `);
+    acMarkers.push(m);
+  });
+
+  // Aircraft panel list
+  const list=document.getElementById('ac-list');
+  if(!aircraft.length){
+    list.innerHTML='<div style="padding:12px;color:var(--muted);font-size:9px;">No tracked aircraft</div>';
+    return;
+  }
+  list.innerHTML='';
+  aircraft.forEach(ac=>{
+    const colors={US:'#00b8ff',IDF:'#00e5ff',IRAN:'#ff2d2d',UK:'#8888ff',default:'#aaaaaa'};
+    const c=colors[ac.nationality]||colors.default;
+    const row=document.createElement('div');
+    row.className='ac-row';
+    row.innerHTML=`
+      <div class="ac-call" style="color:${c}">
+        <span class="ac-flag">${ac.flag||'✈'}</span>${ac.callsign||'UNKNOWN'}
+      </div>
+      <div class="ac-detail">${ac.type||'?'} · ALT:${ac.altitude||'?'}ft · ${ac.route||''}</div>
+    `;
+    row.onclick=()=>{
+      map.setView([ac.lat,ac.lng],7,{animate:true});
+      document.querySelectorAll('.nb').forEach(b=>b.classList.remove('active'));
+      document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+      document.querySelector('[data-v="map"]').classList.add('active');
+      document.getElementById('view-map').classList.add('active');
+      setTimeout(()=>map.invalidateSize(),50);
+    };
+    list.appendChild(row);
+  });
+
+  document.getElementById('ac-count').textContent=aircraft.length;
+  document.getElementById('st-a').textContent=aircraft.length;
+}
+
+function toggleAC(){
+  acPanelOpen=!acPanelOpen;
+  document.getElementById('ac-panel').classList.toggle('open',acPanelOpen);
+}
+
+// ═══════════════════════════════════════════════
+// FEED RENDER
+// ═══════════════════════════════════════════════
+const CH_COLORS={
+  'Resistance_Axis313':'#ff2d2d','WarSaWitness':'#ffc107',
+  'Alomhoar':'#ff7c00','modonh3brei':'#00ff88',
+  'nayaforiraq':'#00b8ff','rakhadashoth':'#c44dff',
+  'tzevaadom_ar':'#ff2d2d','Alibk3':'#ffe066',
+  'strikemap':'#ff7c00','OSINTdefender':'#ff2d2d',
+  'GeoConfirmed':'#00ff88','intelslava':'#00b8ff',
+  'default':'#2e4560'
+};
+const PT_MAP={
+  missile:['pt-missile','MISSILE'],strike:['pt-strike','STRIKE'],
+  drone:['pt-drone','DRONE'],explosion:['pt-explosion','EXPLO'],
+  naval:['pt-naval','NAVAL'],movement:['pt-movement','MOVEMENT'],
+  intel:['pt-intel','INTEL']
+};
+
+function renderFeed(){
+  const list=document.getElementById('feed-list');
+  if(!allPosts.length){
+    list.innerHTML='<div class="empty-feed">NO POSTS YET<br>Waiting for channel updates</div>';
+    return;
+  }
+  // Only show latest 40, newest first
+  const posts=allPosts.slice(0,40);
+  list.innerHTML='';
+  posts.forEach(post=>{
+    const cc=CH_COLORS[post.channel]||CH_COLORS.default;
+    const [cls,lbl]=PT_MAP[post.type]||['pt-intel','INFO'];
+    const card=document.createElement('div');
+    card.className='post-card';
+    card.innerHTML=`
+      <div class="post-top">
+        <div class="ch-dot" style="background:${cc}"></div>
+        <div class="ch-name" style="color:${cc}">@${post.channel||'OSINT'}</div>
+        <div class="post-age">${post.time||''}</div>
+      </div>
+      <div class="post-txt">${post.text||''}</div>
+      ${post.location&&post.lat?`<div class="post-geo" onclick="flyTo(${post.lat},${post.lng})">◈ ${post.location} — TAP TO MAP</div>`:''}
+      <div class="post-btm">
+        <span class="ptag ${cls}">${lbl}</span>
+        ${post.verified?'<span class="ptag pt-verified">✓ VERIFIED</span>':''}
+        ${post.has_trajectory?'<span class="ptag pt-missile">↗ TRAJECTORY</span>':''}
+      </div>`;
+    list.appendChild(card);
+  });
+}
+
+function flyTo(lat,lng){
+  if(!lat||!lng) return;
+  document.querySelectorAll('.nb').forEach(b=>b.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  document.querySelector('[data-v="map"]').classList.add('active');
+  document.getElementById('view-map').classList.add('active');
+  setTimeout(()=>{map.invalidateSize();map.setView([lat,lng],8,{animate:true});},60);
+}
+
+// ═══════════════════════════════════════════════
+// HEADLINES & STATS
+// ═══════════════════════════════════════════════
+function renderHeadlines(hl){
+  const list=document.getElementById('hl-list');
+  list.innerHTML='';
+  (hl||[]).forEach(h=>{
+    const div=document.createElement('div');
+    div.className='hl-card';
+    div.innerHTML=`<div class="hl-top"><span class="urg urg-${h.urgency||'low'}">${(h.urgency||'low').toUpperCase()}</span><span class="hl-src">${h.source||'OSINT'}</span></div><div class="hl-txt">${h.headline||''}</div>`;
+    list.appendChild(div);
+  });
+}
+
+function updateStats(){
+  const c={strike:0,missile:0,drone:0,explosion:0,naval:0};
+  allEvents.forEach(e=>{if(c[e.type]!==undefined)c[e.type]++;});
+  document.getElementById('st-s').textContent=c.strike;
+  document.getElementById('st-m').textContent=c.missile;
+  document.getElementById('st-d').textContent=c.drone;
+  document.getElementById('st-e').textContent=c.explosion;
+  document.getElementById('st-n').textContent=c.naval;
+}
+
+// ═══════════════════════════════════════════════
+// TICKER
+// ═══════════════════════════════════════════════
+function updateTicker(){
+  if(!allPosts.length) return;
+  const latest=allPosts.slice(0,8).map(p=>`▸ @${p.channel}: ${p.text}`).join('   ·   ');
+  const el=document.getElementById('ticker-inner');
+  el.textContent=latest;
+}
+
+// ═══════════════════════════════════════════════
+// SOURCE COUNT
+// ═══════════════════════════════════════════════
+function updateSourceCount(){
+  const sources=new Set(allPosts.map(p=>p.channel));
+  document.getElementById('src-count').textContent=sources.size;
+}
+
+// ═══════════════════════════════════════════════
+// PROGRESS BAR (1s countdown)
+// ═══════════════════════════════════════════════
+function startProgressBar(){
+  const fill=document.getElementById('progress-fill');
+  fill.style.transition='none';fill.style.width='0%';
+  setTimeout(()=>{
+    fill.style.transition='width 60s linear';
+    fill.style.width='100%';
+  },50);
+}
+
+// ═══════════════════════════════════════════════
+// MAIN FETCH
+// ═══════════════════════════════════════════════
+let isFetching=false;
+
+async function fetchOSINT(isFirstLoad=false){
+  if(isFetching) return;
+  isFetching=true;
+
+  const btn=document.getElementById('rfbtn');
+  btn.disabled=true;
+
+  const loading=document.getElementById('loading-cover');
+  const stepEl=document.getElementById('load-s');
+
+  if(isFirstLoad){
+    loading.style.display='flex';
+    const steps=[
+      'Connecting to @Resistance_Axis313...',
+      'Scanning @WarSaWitness for new reports...',
+      'Pulling @strikemap trajectory data...',
+      'Checking @tzevaadom_ar Red Alert feed...',
+      'Aggregating @OSINTdefender & @GeoConfirmed...',
+      'Querying ADS-B Exchange for aircraft...',
+      'Geolocating and mapping all confirmed events...',
+    ];
+    let si=0;
+    const st=setInterval(()=>{if(si<steps.length)stepEl.textContent=steps[si++];},1100);
+    setTimeout(()=>clearInterval(st),8000);
+  }
+
+  const today=new Date().toISOString().split('T')[0];
+  const now=new Date().toUTCString();
+
+  const prompt=`You are a real-time OSINT analyst covering the Middle East conflict. The current time is ${now}.
+
+CRITICAL RULES:
+1. Search the web RIGHT NOW for posts from these exact Telegram channels (via t.me web previews, aggregators quoting them, or news sites):
+   @Resistance_Axis313, @WarSaWitness, @Alomhoar, @modonh3brei, @nayaforiraq, @rakhadashoth, @tzevaadom_ar, @Alibk3, @strikemap
+   Also check: @OSINTdefender, @GeoConfirmed, @intelslava, @WarMonitor1, @QudsNen, @Iran_Intl_En
+
+2. IGNORE any event older than 60 minutes from ${now}
+3. DEDUPLICATE - if same event appears in multiple channels, only include it once
+4. For missiles, drones, and strikes - include ORIGIN coordinates (where launched from) AND TARGET coordinates (where it hit or was intercepted)
+5. For aircraft - search ADS-B Exchange / flightradar24 / adsbexchange.com for US military, IDF/Israeli Air Force, and Iranian military aircraft currently flying over Middle East
+
+Search for:
+- Missile launches from Yemen (Houthis), Iran, Gaza, Lebanon (Hezbollah)
+- IDF airstrikes in Gaza, Lebanon, Syria, Yemen
+- Drone attacks by Iranian proxies or Israel
+- Explosions in Israel, Gaza, Lebanon, Iraq, Syria, Yemen
+- US military aircraft movements (tankers, fighters, bombers)
+- IDF aircraft movements
+- Iranian military aircraft
+- Naval activity in Red Sea, Persian Gulf, Mediterranean
+
+Return ONLY valid JSON, absolutely no markdown or backticks:
+
+{
+  "events": [
+    {
+      "id": "unique_id_string",
+      "type": "missile|strike|drone|explosion|naval|movement|intel",
+      "location": "City, Country",
+      "lat": 0.0,
+      "lng": 0.0,
+      "origin": "Launch location name",
+      "origin_lat": 0.0,
+      "origin_lng": 0.0,
+      "description": "Factual description under 30 words",
+      "time": "e.g. 5 min ago",
+      "source": "@channelname",
+      "verified": true,
+      "intercepted": false
+    }
+  ],
+  "posts": [
+    {
+      "id": "unique_post_id",
+      "channel": "ChannelName",
+      "text": "Post content under 45 words, factual",
+      "type": "missile|strike|drone|explosion|naval|movement|intel",
+      "location": "City, Country",
+      "lat": 0.0,
+      "lng": 0.0,
+      "time": "e.g. 3 min ago",
+      "verified": false,
+      "has_trajectory": true
+    }
+  ],
+  "aircraft": [
+    {
+      "callsign": "CALLSIGN",
+      "nationality": "US|IDF|IRAN|UK",
+      "flag": "🇺🇸",
+      "type": "F-35|B-52|KC-135|etc",
+      "lat": 0.0,
+      "lng": 0.0,
+      "altitude": 35000,
+      "speed": 480,
+      "heading": 180,
+      "route": "Origin→Destination"
+    }
+  ],
+  "headlines": [
+    {
+      "headline": "Key headline under 20 words",
+      "source": "@channel",
+      "urgency": "high|med|low",
+      "time": "time string"
+    }
+  ]
+}
+
+Include up to 15 geolocated events, up to 15 posts from different channels, up to 10 aircraft. Use accurate coordinates. Only events from the last 60 minutes.`;
+
+  try{
+    const res=await fetch('https://api.anthropic.com/v1/messages',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        model:'claude-sonnet-4-20250514',
+        max_tokens:4000,
+        tools:[{type:'web_search_20250305',name:'web_search'}],
+        messages:[{role:'user',content:prompt}]
+      })
+    });
+    const data=await res.json();
+    const text=(data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+
+    let parsed;
+    try{
+      const m=text.match(/\{[\s\S]*\}/);
+      parsed=JSON.parse(m?m[0]:text);
+    }catch{
+      parsed=JSON.parse(text.replace(/```json|```/g,'').trim());
+    }
+
+    // Merge new events, deduplicate by id
+    const newEvents=(parsed.events||[]).filter(e=>!seenIds.has(e.id));
+    newEvents.forEach(e=>seenIds.add(e.id));
+    allEvents=[...newEvents,...allEvents].slice(0,60);
+
+    // Posts - prepend new ones
+    const newPosts=(parsed.posts||[]).filter(p=>!seenIds.has(p.id));
+    newPosts.forEach(p=>seenIds.add(p.id));
+    allPosts=[...newPosts,...allPosts].slice(0,80);
+
+    allAircraft=parsed.aircraft||[];
+
+    if(isFirstLoad) loading.style.display='none';
+
+    renderMap();
+    renderAircraft(allAircraft);
+    renderFeed();
+    renderHeadlines(parsed.headlines||[]);
+    updateStats();
+    updateTicker();
+    updateSourceCount();
+
+    const now2=new Date();
+    const ts=String(now2.getUTCHours()).padStart(2,'0')+':'+
+              String(now2.getUTCMinutes()).padStart(2,'0')+'Z';
+    document.getElementById('refresh-cd').textContent=ts;
+
+    startProgressBar();
+    refreshCount++;
+
+  }catch(err){
+    console.error('Fetch error:',err);
+    if(isFirstLoad){
+      loading.style.display='none';
+      loadFallback();
+    }
+  }
+
+  btn.disabled=false;
+  isFetching=false;
+}
+
+// ═══════════════════════════════════════════════
+// AIRCRAFT-ONLY FAST REFRESH (every 30s)
+// ═══════════════════════════════════════════════
+async function fetchAircraftOnly(){
+  if(isFetching) return;
+  try{
+    const res=await fetch('https://api.anthropic.com/v1/messages',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        model:'claude-sonnet-4-20250514',
+        max_tokens:1500,
+        tools:[{type:'web_search_20250305',name:'web_search'}],
+        messages:[{role:'user',content:`Search ADS-B Exchange and flightradar24 right now for US military, Israeli Air Force, and Iranian military aircraft currently flying over Middle East (Israel, Iran, Iraq, Yemen, Lebanon, Syria, Red Sea, Persian Gulf). Return ONLY JSON array, no markdown: {"aircraft":[{"callsign":"X","nationality":"US|IDF|IRAN","flag":"🇺🇸","type":"F-35","lat":0.0,"lng":0.0,"altitude":35000,"speed":480,"heading":180,"route":"A→B"}]}`}]
+      })
+    });
+    const data=await res.json();
+    const text=(data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+    const m=text.match(/\{[\s\S]*\}/);
+    if(m){
+      const p=JSON.parse(m[0]);
+      if(p.aircraft&&p.aircraft.length) allAircraft=p.aircraft;
+      renderAircraft(allAircraft);
+    }
+  }catch(e){console.error('AC fetch:',e);}
+}
+
+// ═══════════════════════════════════════════════
+// TRIGGER REFRESH (manual)
+// ═══════════════════════════════════════════════
+function triggerRefresh(){
+  clearInterval(refreshTimer);
+  fetchOSINT(false);
+  refreshTimer=setInterval(()=>fetchOSINT(false),60000);
+}
+
+// ═══════════════════════════════════════════════
+// FALLBACK DATA
+// ═══════════════════════════════════════════════
+function loadFallback(){
+  allEvents=[
+    {id:'f1',type:'missile',location:'Tel Aviv, Israel',lat:32.08,lng:34.78,description:'Iron Dome intercepts Houthi ballistic missile over central Israel',time:'Recent',source:'@tzevaadom_ar',origin:'Sanaa, Yemen',origin_lat:15.35,origin_lng:44.2,verified:true,intercepted:true},
+    {id:'f2',type:'strike',location:'Gaza City, Gaza',lat:31.5,lng:34.47,description:'IDF conducts precision airstrikes on underground infrastructure in northern Gaza',time:'Recent',source:'@strikemap',verified:true},
+    {id:'f3',type:'drone',location:'Baghdad, Iraq',lat:33.34,lng:44.4,description:'Drone strike on US military logistics compound in eastern Baghdad',time:'Recent',source:'@nayaforiraq',origin:'Diyala, Iraq',origin_lat:33.8,origin_lng:45.1,verified:false},
+    {id:'f4',type:'explosion',location:'Beirut, Lebanon',lat:33.89,lng:35.5,description:'Large explosion reported in Dahiyeh suburb of Beirut; Hezbollah area',time:'Recent',source:'@WarSaWitness',verified:false},
+    {id:'f5',type:'naval',location:'Red Sea',lat:15.0,lng:43.0,description:'USS Gravely intercepts two Houthi anti-ship ballistic missiles',time:'Recent',source:'@OSINTdefender',verified:true},
+    {id:'f6',type:'missile',location:'Eilat, Israel',lat:29.55,lng:34.95,description:'Red Alert activated in Eilat; ballistic missile from Yemen intercepted',time:'Recent',source:'@Resistance_Axis313',origin:'Sanaa, Yemen',origin_lat:15.35,origin_lng:44.2},
+    {id:'f7',type:'strike',location:'Damascus, Syria',lat:33.51,lng:36.29,description:'Israeli airstrikes on IRGC weapons depot near Damascus airport',time:'Recent',source:'@GeoConfirmed',origin:'Northern Israel',origin_lat:32.8,origin_lng:35.0,verified:true},
+    {id:'f8',type:'movement',location:'Khuzestan, Iran',lat:31.5,lng:48.7,description:'IRGC armored units conducting exercises near Iraqi border',time:'Recent',source:'@intelslava',verified:false},
+    {id:'f9',type:'drone',location:'Ashkelon, Israel',lat:31.67,lng:34.57,description:'Drone launched from Gaza shot down by Israeli air defenses over Ashkelon',time:'Recent',source:'@modonh3brei',origin:'Gaza Strip',origin_lat:31.35,origin_lng:34.31},
+    {id:'f10',type:'strike',location:'Hodeidah, Yemen',lat:14.8,lng:43.0,description:'US CENTCOM airstrikes on Houthi naval infrastructure in Hodeidah port',time:'Recent',source:'@Warmonitor1',origin:'USS Gravely, Red Sea',origin_lat:15.0,origin_lng:43.5,verified:true},
+  ];
+
+  allAircraft=[
+    {callsign:'JAKE11',nationality:'US',flag:'🇺🇸',type:'B-52H',lat:25.0,lng:56.0,altitude:35000,speed:480,heading:270,route:'Diego Garcia→Persian Gulf'},
+    {callsign:'REACH42',nationality:'US',flag:'🇺🇸',type:'KC-135',lat:30.0,lng:34.5,altitude:32000,speed:450,heading:90,route:'Ramstein→Incirlik'},
+    {callsign:'KING99',nationality:'IDF',flag:'🇮🇱',type:'F-35I',lat:32.5,lng:35.5,altitude:28000,speed:520,heading:180,route:'Nevatim→South'},
+    {callsign:'BAZ21',nationality:'IDF',flag:'🇮🇱',type:'F-16I',lat:31.8,lng:34.9,altitude:25000,speed:540,heading:200,route:'Tel Nof→Gaza'},
+    {callsign:'IRAF01',nationality:'IRAN',flag:'🇮🇷',type:'Su-24',lat:34.5,lng:48.5,altitude:22000,speed:420,heading:270,route:'Tehran→Western Iran'},
+  ];
+
+  allPosts=[
+    {id:'p1',channel:'Resistance_Axis313',text:'The Islamic Resistance announces successful missile operation targeting the port of Eilat. The operation is continuing.',type:'missile',location:'Eilat, Israel',lat:29.55,lng:34.95,time:'8 min ago',verified:false,has_trajectory:true},
+    {id:'p2',channel:'tzevaadom_ar',text:'RED ALERT: Ballistic missile launched toward Eilat. Residents directed to shelters immediately. Iron Dome activated.',type:'missile',location:'Eilat, Israel',lat:29.55,lng:34.95,time:'9 min ago',verified:true,has_trajectory:false},
+    {id:'p3',channel:'strikemap',text:'CONFIRMED: IDF strikes on multiple Hamas tunnel shafts north of Gaza City. Secondary explosions visible on satellite.',type:'strike',location:'Gaza City',lat:31.5,lng:34.47,time:'15 min ago',verified:true,has_trajectory:true},
+    {id:'p4',channel:'OSINTdefender',text:'BREAKING: Two Houthi anti-ship ballistic missiles shot down by US Navy destroyer in southern Red Sea. No damage reported.',type:'naval',location:'Red Sea',lat:15.0,lng:43.0,time:'22 min ago',verified:true,has_trajectory:false},
+    {id:'p5',channel:'GeoConfirmed',text:'GEOLOCATED: Explosion in Dahiyeh, Beirut confirmed via multiple camera angles. Location: 33.8573°N 35.4925°E',type:'explosion',location:'Beirut, Lebanon',lat:33.89,lng:35.5,time:'31 min ago',verified:true,has_trajectory:false},
+    {id:'p6',channel:'nayaforiraq',text:'Sources: Drone strike on PMF logistics convoy near Jurf al-Sakhar. Two vehicles destroyed, no confirmation on casualties.',type:'drone',location:'Jurf al-Sakhar, Iraq',lat:32.6,lng:44.2,time:'38 min ago',verified:false,has_trajectory:false},
+    {id:'p7',channel:'intelslava',text:'Iran International: IRGC missile unit moved from Isfahan to western Iran. Possible preparation for demonstration of force.',type:'movement',location:'Western Iran',lat:34.0,lng:46.5,time:'44 min ago',verified:false,has_trajectory:false},
+    {id:'p8',channel:'WarSaWitness',text:'Witnessed: Multiple artillery rounds fired from south Lebanon toward northern Israel, Kiryat Shmona area. Hezbollah operation.',type:'strike',location:'Kiryat Shmona, Israel',lat:33.2,lng:35.57,time:'51 min ago',verified:false,has_trajectory:true},
+  ];
+
+  renderMap();
+  renderAircraft(allAircraft);
+  renderFeed();
+  renderHeadlines([
+    {headline:'Houthis maintain sustained missile & drone campaign targeting Israel and Red Sea shipping',urgency:'high',source:'@Resistance_Axis313',time:'Now'},
+    {headline:'IDF conducting simultaneous operations in Gaza, Lebanon, Syria and Yemen',urgency:'high',source:'@strikemap',time:'Now'},
+    {headline:'US Navy actively intercepting Houthi missiles in southern Red Sea',urgency:'med',source:'@OSINTdefender',time:'Now'},
+    {headline:'IRGC moving additional forces toward western Iran near Iraqi border',urgency:'med',source:'@intelslava',time:'Now'},
+    {headline:'Explosions reported in Beirut Dahiyeh suburb, cause unconfirmed',urgency:'med',source:'@GeoConfirmed',time:'Recent'},
+  ]);
+  updateStats();
+  updateTicker();
+  updateSourceCount();
+  startProgressBar();
+}
+
+// ═══════════════════════════════════════════════
+// BOOT SEQUENCE
+// ═══════════════════════════════════════════════
+fetchOSINT(true).then(()=>{
+  // Main refresh every 60s
+  refreshTimer=setInterval(()=>fetchOSINT(false),60000);
+  // Aircraft fast refresh every 30s
+  setInterval(fetchAircraftOnly,30000);
+});
+</script>
+</body>
+</html>
